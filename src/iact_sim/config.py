@@ -221,7 +221,7 @@ def _stringify_paths(obj: Any) -> Any:
 
 def format_angle_tag(angle_deg: float) -> str:
     """Format an angle cleanly for filenames (e.g. ``70.0`` -> ``'70'``, ``22.5`` -> ``'22.5'``)."""
-    rounded = round(float(angle_deg), 4)
+    rounded = round(float(angle_deg), 2)
     if abs(rounded - round(rounded)) < 1e-6:
         return str(int(round(rounded)))
     return f"{rounded:g}"

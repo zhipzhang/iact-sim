@@ -25,6 +25,18 @@ _CORSIKA_ID_TO_PRIMARY: dict[int, tuple[str, float]] = {
 }
 
 
+def _clean_corsika_angle(value: float, wrap_360: bool = False) -> float:
+    """Absorb CORSIKA single-precision (float32) angle rounding artifacts."""
+    cleaned = float(value)
+    if wrap_360:
+        cleaned = cleaned % 360.0
+        if abs(cleaned - 360.0) < 0.01:
+            cleaned = 0.0
+    if abs(cleaned - round(cleaned)) < 0.005:
+        return float(round(cleaned))
+    return round(cleaned, 3)
+
+
 def resolve_runtime_metadata(
     config: SimulationConfig,
     runtime_env: Mapping[str, str] | None = None,
@@ -63,14 +75,14 @@ def resolve_runtime_metadata(
         default_power_law = preset.default_simtel_power_law_index
 
     zenith_deg = (
-        float(env["CORSIKA_THETA"])
+        _clean_corsika_angle(float(env["CORSIKA_THETA"]))
         if env.get("CORSIKA_THETA")
         else float(config.shower.zenith_deg)
     )
-    if env.get("CORSIKA_PHI"):
-        azimuth_deg = float(env["CORSIKA_PHI"])
-    elif env.get("AZM"):
-        azimuth_deg = float(env["AZM"])
+    if env.get("AZM"):
+        azimuth_deg = _clean_corsika_angle(float(env["AZM"]), wrap_360=True)
+    elif env.get("CORSIKA_PHI"):
+        azimuth_deg = _clean_corsika_angle(float(env["CORSIKA_PHI"]), wrap_360=True)
     else:
         from .presets import compute_corsika_azimuth_deg, compute_geomagnetic_parameters
 
