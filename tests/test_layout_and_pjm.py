@@ -99,3 +99,50 @@ conda_env = "base"
 
     remaining = submit_campaign_pjm(cfg, layout, dry_run=True, skip_existing=True)
     assert [j["run_number"] for j in remaining] == [11, 12]
+
+
+def test_pjm_limit_validation_and_partial_manifest_on_failure(
+    tmp_path: Path, monkeypatch
+) -> None:
+    import pytest
+    from simplepjsub import PJM
+    from iact_sim.layout import load_manifest
+
+    toml_path = tmp_path / "batch_fail.toml"
+    toml_path.write_text(
+        f"""
+[campaign]
+name = "pjm_partial_test"
+output_root = "{tmp_path / 'out'}"
+
+[paths]
+simulation_root = "{SIMULATION_ROOT}"
+
+[runs]
+start = 1
+count = 3
+""",
+        encoding="utf-8",
+    )
+    cfg = load_config(toml_path)
+    layout = prepare_campaign(cfg, source_toml_path=toml_path)
+
+    with pytest.raises(ValueError, match="limit must be >= 1"):
+        submit_campaign_pjm(cfg, layout, dry_run=True, limit=-1)
+
+    calls = 0
+
+    def fake_pjsub(self, *args, **kwargs):
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            raise RuntimeError("simulated pjsub outage")
+        return 1000 + calls
+
+    monkeypatch.setattr(PJM, "pjsub", fake_pjsub)
+    with pytest.raises(RuntimeError, match="simulated pjsub outage"):
+        submit_campaign_pjm(cfg, layout, dry_run=False)
+
+    manifest = load_manifest(layout.manifest_path)
+    assert len(manifest["submissions"]) == 1
+    assert manifest["submissions"][0]["jobs"][0]["job_id"] == 1001

@@ -146,6 +146,18 @@ def render_custom_array_cfg(
             f"#define NUM_MSTS {resolved_array.mst_count}",
             f"#define NUM_SSTS {resolved_array.sst_count}",
             f"#define NUM_MAGIC {resolved_array.magic_count}",
+        ]
+    )
+    if (
+        resolved_array.lst_count == 1
+        and resolved_array.mst_count == 0
+        and resolved_array.sst_count == 0
+        and any(t.label == "LSTN-01" for t in resolved_array.telescopes)
+    ):
+        lines.append("#define LST1_MONO 1")
+
+    lines.extend(
+        [
             f"array_config_name = {site_preset.site_key}-custom",
             f"array_config_variant = Custom subarray {resolved_array.array_tag}",
             "",

@@ -152,3 +152,85 @@ moonlight = "halfmoon"
     assert cfg.array.include_magic is True
     assert cfg.resolve_array().telescope_count == 6
     assert any("MAGIC1.cfg/MAGIC2.cfg" in w for w in warnings)
+
+
+def test_type_range_and_path_escape_validation(tmp_path: Path) -> None:
+    # String boolean rejected
+    bad_bool = _write_toml(
+        tmp_path,
+        "bad_bool.toml",
+        f"""
+[campaign]
+output_root = "{tmp_path / 'out'}"
+cleanup_work = "false"
+""",
+    )
+    with pytest.raises(ConfigValidationError, match="must be a boolean"):
+        load_config(bad_bool)
+
+    # Path escape & negative values rejected
+    escape_cfg = load_config(
+        _write_toml(
+            tmp_path,
+            "escape.toml",
+            f"""
+[campaign]
+name = ".."
+output_root = "{tmp_path / 'out'}"
+filename_template = "/tmp/outside"
+
+[paths]
+simulation_root = "{SIMULATION_ROOT}"
+
+[shower]
+fix_height = "-1km"
+viewcone = -1.0
+
+[[simtel.variants]]
+name = ".."
+nsb_scaling = -2.0
+
+[pjm]
+vnode_core = 0
+""",
+        )
+    )
+    with pytest.raises(ConfigValidationError) as exc_info:
+        validate_config(escape_cfg)
+    msg = str(exc_info.value)
+    assert "campaign.name" in msg
+    assert "filename_template" in msg
+    assert "fix_height" in msg
+    assert "viewcone" in msg
+    assert "Variant name" in msg
+    assert "nsb_scaling" in msg
+    assert "vnode_core" in msg
+
+
+def test_custom_cfg_dir_provides_trigger_file(tmp_path: Path) -> None:
+    custom_dir = tmp_path / "custom_cfg"
+    custom_dir.mkdir()
+    (custom_dir / "array_trigger_prod6_lapalma_4_9_2.dat").write_text("% stub\n", encoding="utf-8")
+
+    cfg = load_config(
+        _write_toml(
+            tmp_path,
+            "alpha_plus_custom.toml",
+            f"""
+[campaign]
+output_root = "{tmp_path / 'out'}"
+
+[paths]
+simulation_root = "{SIMULATION_ROOT}"
+custom_cfg_dirs = ["{custom_dir}"]
+
+[array]
+site = "LaPalma"
+layout = "alpha"
+include_lst = true
+include_mst = true
+include_magic = true
+""",
+        )
+    )
+    validate_config(cfg)

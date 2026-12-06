@@ -95,10 +95,10 @@
 
 | 字段 | 类型 | 默认值 | 说明 |
 |---|---|---|---|
-| `name` | string | `"dark"` | 变体名，同时用作 `simtel/<name>/` 目录名和输出文件名后缀 |
+| `name` | string | `"dark"`（未配置任何变体时） | 变体名，同时用作 `simtel/<name>/` 目录名和输出文件名后缀；若写了多个变体表但省略 `name`，默认依次为 `variant1`, `variant2`, ... |
 | `moonlight` | string | `"dark"` | `"dark"` \| `"halfmoon"` \| `"fullmoon"` |
-| `nsb_autoscale` | bool | `true` | 仅 `dark` 有效：开启 `-DNSB_AUTOSCALE` 随天顶角自动缩放 NSB |
-| `nsb_scaling` | float | `null` | 仅 `dark` 有效：传入 `-C NSB_SCALING_FACTOR=<f>`（如 `2.0`） |
+| `nsb_autoscale` | bool | `true` | 仅 `dark` 且未设非 1.0 的 `nsb_scaling` 时有效：开启 `-DNSB_AUTOSCALE` 随天顶角自动缩放 NSB |
+| `nsb_scaling` | float | `null` | 仅 `dark` 有效（必须 `> 0`）：传入 `-C NSB_SCALING_FACTOR=<f>`；注意当值不为 `1.0` 时，手动缩放会覆盖 `nsb_autoscale` |
 | `offset_deg` | float | `0.0` | 望远镜指向相对簇射方向的偏角 [deg] |
 | `ring_offset` | bool | `false` | 为 `true` 时使用 `-C random_viewing_ring=<offset>,<offset>` |
 | `defines` | list[string] | `[]` | 额外传给 `sim_telarray` 的 `-D` 宏 |
@@ -123,7 +123,7 @@
 | `enabled` | bool | `true` | 控制 `iactsim preview` 是否展示 PJM 脚本示例 |
 | `rscgrp` | string | `"gamma"` | PJM 资源组/队列 |
 | `vnode` | int | `1` | 虚拟节点数 |
-| `vnode_core` | int | `1` | 每节点核数 |
+| `vnode_core` | int | `1` | 每节点核数（若同时开启多个 `[[simtel.variants]]`，CORSIKA 与各路 `sim_telarray` 并行运行，建议相应调大核数） |
 | `elapse` | string | `"03:00:00"` | 运行时限 |
 | `job_name_prefix` | string | `campaign.name` | PJM 作业名前缀（总长度自动截断至 63 字符内） |
 | `conda_activate` | string (path) | `null` | Conda `activate` 脚本路径，确保计算节点具备 Python 与 `zstd` |

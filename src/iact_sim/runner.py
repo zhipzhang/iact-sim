@@ -75,6 +75,20 @@ def build_runtime_environment(
     return env
 
 
+def _atomic_write_text(path: Path, content: str) -> None:
+    """Write *content* atomically via temp file + replace, skipping if unchanged."""
+    if path.is_file():
+        try:
+            if path.read_text(encoding="utf-8") == content:
+                return
+        except OSError:
+            pass
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = path.parent / f".{path.name}.tmp.{os.getpid()}"
+    tmp_path.write_text(content, encoding="utf-8")
+    tmp_path.replace(path)
+
+
 def prepare_campaign(
     config: SimulationConfig,
     source_toml_path: Path | None = None,
@@ -87,25 +101,25 @@ def prepare_campaign(
         src = source_toml_path.resolve()
         dst = layout.config_snapshot_path.resolve()
         if src != dst:
-            shutil.copy2(src, dst)
+            _atomic_write_text(dst, src.read_text(encoding="utf-8"))
 
-    layout.resolved_config_json_path.write_text(
+    _atomic_write_text(
+        layout.resolved_config_json_path,
         json.dumps(config.to_serializable_dict(), indent=2) + "\n",
-        encoding="utf-8",
     )
 
     resolved_array = config.resolve_array()
 
     if config.campaign.mode != "simtel_only":
         corsika_card = render_corsika_input_card(config, resolved_array, layout)
-        layout.corsika_template_path.write_text(corsika_card, encoding="utf-8")
+        _atomic_write_text(layout.corsika_template_path, corsika_card)
 
     if config.campaign.mode != "corsika_only":
         if resolved_array.requires_custom_simtel_cfg:
             custom_cfg = render_custom_array_cfg(config, resolved_array)
-            layout.custom_array_cfg_path.write_text(custom_cfg, encoding="utf-8")
+            _atomic_write_text(layout.custom_array_cfg_path, custom_cfg)
         multipipe_cfg = render_multipipe_config(config, layout)
-        layout.multipipe_cfg_path.write_text(multipipe_cfg, encoding="utf-8")
+        _atomic_write_text(layout.multipipe_cfg_path, multipipe_cfg)
 
     return layout
 
@@ -143,8 +157,50 @@ def expected_outputs_for_run(
 
 
 def _write_status_marker(status_path: Path, payload: dict[str, Any]) -> None:
-    status_path.parent.mkdir(parents=True, exist_ok=True)
-    status_path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+    _atomic_write_text(status_path, json.dumps(payload, indent=2) + "\n")
+
+
+def _corsika_log_completed(log_path: Path) -> bool:
+    if not log_path.is_file():
+        return False
+    try:
+        # Read tail of log for CORSIKA's canonical completion banner
+        with log_path.open("rb") as handle:
+            handle.seek(0, os.SEEK_END)
+            size = handle.tell()
+            handle.seek(max(0, size - 8192))
+            tail = handle.read().decode("utf-8", errors="replace")
+        return "END OF RUN" in tail
+    except OSError:
+        return False
+
+
+def _collect_variant_worker_results(
+    config: SimulationConfig,
+    layout: CampaignLayout,
+    run_number: int,
+) -> tuple[bool, list[str], list[str]]:
+    """Verify every sim_telarray worker branch succeeded independently of multipipe."""
+    if config.campaign.mode == "corsika_only":
+        return True, [], []
+
+    all_ok = True
+    failed_variants: list[str] = []
+    outputs: list[str] = []
+    for variant in config.simtel_variants:
+        marker = layout.status_dir / f".worker_{variant.name}_run{run_number:06d}.json"
+        if not marker.is_file():
+            all_ok = False
+            failed_variants.append(variant.name)
+            continue
+        info = json.loads(marker.read_text(encoding="utf-8"))
+        out_path = info.get("output_file")
+        if out_path:
+            outputs.append(out_path)
+        if info.get("status") != "ok":
+            all_ok = False
+            failed_variants.append(variant.name)
+    return all_ok, failed_variants, outputs
 
 
 def run_single_corsika_job(
@@ -209,8 +265,15 @@ def run_single_corsika_job(
     missing_or_empty = [
         str(path) for path in expected if not (path.is_file() and path.stat().st_size > 0)
     ]
+    corsika_ok = _corsika_log_completed(archived_log)
+    workers_ok, failed_variants, _ = _collect_variant_worker_results(config, layout, run_number)
 
-    succeeded = exit_code == 0 and not missing_or_empty
+    succeeded = (
+        exit_code == 0
+        and corsika_ok
+        and workers_ok
+        and not missing_or_empty
+    )
     should_cleanup = (
         config.campaign.cleanup_work
         if cleanup_work_override is None
@@ -226,6 +289,8 @@ def run_single_corsika_job(
             "mode": config.campaign.mode,
             "status": "ok" if succeeded else "failed",
             "exit_code": exit_code,
+            "corsika_log_completed": corsika_ok,
+            "failed_variants": failed_variants,
             "wall_seconds": wall_seconds,
             "timestamp_utc": datetime.now(timezone.utc).isoformat(),
             "outputs": [str(p) for p in expected],
@@ -237,7 +302,7 @@ def run_single_corsika_job(
 
     if exit_code != 0:
         return exit_code
-    if missing_or_empty:
+    if not succeeded:
         return 1
     return 0
 
@@ -267,6 +332,34 @@ def run_single_simtel_only_job(
     proc = subprocess.run(cmd, env=env, cwd=str(config.paths.simulation_root / "sim_telarray"))
     wall_seconds = round(time.monotonic() - started, 2)
 
+    # Identify the worker markers created for this run
+    worker_markers = sorted(layout.status_dir.glob(".worker_*.json"))
+    outputs: list[str] = []
+    failed_variants: list[str] = []
+    variant_names = {v.name for v in config.simtel_variants}
+    matched_variants: set[str] = set()
+    for marker in worker_markers:
+        info = json.loads(marker.read_text(encoding="utf-8"))
+        vname = info.get("variant")
+        if vname in variant_names:
+            out_file = info.get("output_file")
+            if out_file:
+                out_path = Path(out_file)
+                if out_path.is_file() and out_path.stat().st_size > 0:
+                    outputs.append(str(out_path))
+                    if info.get("status") == "ok":
+                        matched_variants.add(vname)
+                    else:
+                        failed_variants.append(vname)
+                else:
+                    failed_variants.append(vname)
+
+    succeeded = (
+        proc.returncode == 0
+        and not failed_variants
+        and matched_variants == variant_names
+    )
+
     status_key = corsika_file_path.name.replace(".corsika.zst", "").replace(".corsika", "")
     status_path = layout.status_dir / f"{status_key}.json"
     _write_status_marker(
@@ -274,10 +367,14 @@ def run_single_simtel_only_job(
         {
             "corsika_file": str(corsika_file_path),
             "mode": "simtel_only",
-            "status": "ok" if proc.returncode == 0 else "failed",
+            "status": "ok" if succeeded else "failed",
             "exit_code": proc.returncode,
+            "failed_variants": sorted(set(failed_variants)),
+            "outputs": sorted(set(outputs)),
             "wall_seconds": wall_seconds,
             "timestamp_utc": datetime.now(timezone.utc).isoformat(),
         },
     )
-    return proc.returncode
+    if proc.returncode != 0:
+        return proc.returncode
+    return 0 if succeeded else 1

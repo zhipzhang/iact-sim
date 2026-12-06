@@ -11,8 +11,7 @@ from_campaign = "/disk/gamma/cta/work/zhipz/mc_data/lapalma_lst_magic_muon_fixhe
 [[simtel.variants]]
 name = "nsb2x"
 moonlight = "dark"
-nsb_autoscale = true
-nsb_scaling = 2.0
+nsb_scaling = 2.0  # non-1.0 nsb_scaling overrides zenith-dependent nsb_autoscale
 config_overrides = { asum_threshold = 290.0 }
 
 [pjm]

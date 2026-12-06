@@ -96,6 +96,18 @@ def _is_run_completed(
     return all(path.is_file() and path.stat().st_size > 0 for path in expected)
 
 
+def _is_offline_job_completed(status_file: Path) -> bool:
+    if not status_file.is_file():
+        return False
+    data = json.loads(status_file.read_text(encoding="utf-8"))
+    if data.get("status") != "ok":
+        return False
+    outputs = data.get("outputs") or []
+    if not outputs:
+        return False
+    return all(Path(p).is_file() and Path(p).stat().st_size > 0 for p in outputs)
+
+
 def submit_campaign_pjm(
     config: SimulationConfig,
     layout: CampaignLayout,
@@ -104,61 +116,66 @@ def submit_campaign_pjm(
     limit: int | None = None,
 ) -> list[dict[str, Any]]:
     """Submit all pending runs (or CORSIKA files) in *config* to PJM."""
+    if limit is not None and limit < 1:
+        raise ValueError(f"limit must be >= 1, got {limit}")
+
     prefix = config.pjm.job_name_prefix or layout.campaign_name
     submitted: list[dict[str, Any]] = []
 
-    if config.campaign.mode == "simtel_only":
-        targets = resolve_simtel_only_files(config)
-        if limit is not None:
-            targets = targets[:limit]
-        for corsika_file in targets:
-            stem = corsika_file.name.replace(".corsika.zst", "").replace(".corsika", "")
-            status_file = layout.status_dir / f"{stem}.json"
-            if skip_existing and status_file.is_file():
-                if json.loads(status_file.read_text(encoding="utf-8")).get("status") == "ok":
+    try:
+        if config.campaign.mode == "simtel_only":
+            targets = resolve_simtel_only_files(config)
+            if limit is not None:
+                targets = targets[:limit]
+            for corsika_file in targets:
+                stem = corsika_file.name.replace(".corsika.zst", "").replace(".corsika", "")
+                status_file = layout.status_dir / f"{stem}.json"
+                if skip_existing and _is_offline_job_completed(status_file):
                     continue
-            job_name = f"{prefix}_{stem}"[:63]
-            cmd = (
-                f"iactsim run {shlex.quote(str(layout.config_snapshot_path))} "
-                f"--corsika-file {shlex.quote(str(corsika_file))}"
-            )
-            job = _create_pjm_job(config, layout, job_name, cmd)
-            script_path = layout.pjm_scripts_dir / f"{stem}.pjm.sh"
-            script_path.write_text(job.to_string() + "\n", encoding="utf-8")
-            job_id = None if dry_run else job.pjsub(verbose=False)
-            submitted.append(
-                {
-                    "corsika_file": str(corsika_file),
-                    "job_name": job_name,
-                    "job_id": job_id,
-                    "script_path": str(script_path),
-                }
-            )
-    else:
-        run_numbers = config.runs.resolve_run_numbers()
-        if limit is not None:
-            run_numbers = run_numbers[:limit]
-        for run_number in run_numbers:
-            if skip_existing and _is_run_completed(config, layout, run_number):
-                continue
-            run_tag = format_run_tag(run_number, config.runs.rn_format)
-            job_name = f"{prefix}_{run_tag}"[:63]
-            cmd = (
-                f"iactsim run {shlex.quote(str(layout.config_snapshot_path))} "
-                f"--run-number {run_number}"
-            )
-            job = _create_pjm_job(config, layout, job_name, cmd)
-            script_path = layout.pjm_scripts_dir / f"{run_tag}.pjm.sh"
-            script_path.write_text(job.to_string() + "\n", encoding="utf-8")
-            job_id = None if dry_run else job.pjsub(verbose=False)
-            submitted.append(
-                {
-                    "run_number": run_number,
-                    "job_name": job_name,
-                    "job_id": job_id,
-                    "script_path": str(script_path),
-                }
-            )
+                job_name = f"{prefix}_{stem}"[:63]
+                cmd = (
+                    f"iactsim run {shlex.quote(str(layout.config_snapshot_path))} "
+                    f"--corsika-file {shlex.quote(str(corsika_file))}"
+                )
+                job = _create_pjm_job(config, layout, job_name, cmd)
+                script_path = layout.pjm_scripts_dir / f"{stem}.pjm.sh"
+                script_path.write_text(job.to_string() + "\n", encoding="utf-8")
+                job_id = None if dry_run else job.pjsub(verbose=False)
+                submitted.append(
+                    {
+                        "corsika_file": str(corsika_file),
+                        "job_name": job_name,
+                        "job_id": job_id,
+                        "script_path": str(script_path),
+                    }
+                )
+        else:
+            run_numbers = config.runs.resolve_run_numbers()
+            if limit is not None:
+                run_numbers = run_numbers[:limit]
+            for run_number in run_numbers:
+                if skip_existing and _is_run_completed(config, layout, run_number):
+                    continue
+                run_tag = format_run_tag(run_number, config.runs.rn_format)
+                job_name = f"{prefix}_{run_tag}"[:63]
+                cmd = (
+                    f"iactsim run {shlex.quote(str(layout.config_snapshot_path))} "
+                    f"--run-number {run_number}"
+                )
+                job = _create_pjm_job(config, layout, job_name, cmd)
+                script_path = layout.pjm_scripts_dir / f"{run_tag}.pjm.sh"
+                script_path.write_text(job.to_string() + "\n", encoding="utf-8")
+                job_id = None if dry_run else job.pjsub(verbose=False)
+                submitted.append(
+                    {
+                        "run_number": run_number,
+                        "job_name": job_name,
+                        "job_id": job_id,
+                        "script_path": str(script_path),
+                    }
+                )
+    finally:
+        if submitted:
+            record_submission(layout, config, submitted, dry_run=dry_run)
 
-    record_submission(layout, config, submitted, dry_run=dry_run)
     return submitted

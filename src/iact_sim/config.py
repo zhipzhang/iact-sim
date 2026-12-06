@@ -233,6 +233,8 @@ def parse_fix_height_to_cm(value: str | float | int) -> float:
     For bare numbers without units, follows CORSIKA / prod6_run convention:
     ``< 100`` -> km, ``< 50000`` -> m, otherwise cm.
     """
+    if isinstance(value, bool):
+        raise ValueError(f"fix_height must be a string or number, got bool {value!r}")
     if isinstance(value, (int, float)):
         numeric = float(value)
         if numeric <= 0:
@@ -246,12 +248,24 @@ def parse_fix_height_to_cm(value: str | float | int) -> float:
     text = str(value).strip()
     lowered = text.lower()
     if lowered.endswith("km"):
-        return float(lowered[:-2].strip()) * 100_000.0
-    if lowered.endswith("cm"):
-        return float(lowered[:-2].strip())
-    if lowered.endswith("m"):
-        return float(lowered[:-1].strip()) * 100.0
-    return parse_fix_height_to_cm(float(text))
+        result = float(lowered[:-2].strip()) * 100_000.0
+    elif lowered.endswith("cm"):
+        result = float(lowered[:-2].strip())
+    elif lowered.endswith("m"):
+        result = float(lowered[:-1].strip()) * 100.0
+    else:
+        return parse_fix_height_to_cm(float(text))
+    if result <= 0:
+        raise ValueError(f"fix_height must be positive, got {value!r}")
+    return result
+
+
+def _require_bool(value: Any, field_name: str) -> bool:
+    if not isinstance(value, bool):
+        raise ConfigValidationError(
+            f"Field {field_name} must be a boolean (true/false), got {type(value).__name__}: {value!r}"
+        )
+    return value
 
 
 def _check_unknown_keys(section_name: str, data: dict[str, Any], allowed: set[str]) -> None:
@@ -287,8 +301,11 @@ def load_config(toml_path: str | Path) -> SimulationConfig:
     if not path.is_file():
         raise ConfigValidationError(f"Configuration file not found: {path}")
 
-    with path.open("rb") as handle:
-        raw = tomllib.load(handle)
+    try:
+        with path.open("rb") as handle:
+            raw = tomllib.load(handle)
+    except tomllib.TOMLDecodeError as exc:
+        raise ConfigValidationError(f"Invalid TOML syntax in {path}: {exc}") from exc
 
     base_dir = path.parent
     _check_unknown_keys(
@@ -337,10 +354,18 @@ def load_config(toml_path: str | Path) -> SimulationConfig:
     inherited_base_dir = base_dir
     if from_campaign_path is not None:
         parent_toml = from_campaign_path / "config.toml"
-        if parent_toml.is_file():
+        if not parent_toml.is_file():
+            raise ConfigValidationError(
+                f"simtel_only.from_campaign missing parent snapshot: {parent_toml}"
+            )
+        try:
             with parent_toml.open("rb") as handle:
                 inherited_raw = tomllib.load(handle)
-            inherited_base_dir = parent_toml.parent
+        except tomllib.TOMLDecodeError as exc:
+            raise ConfigValidationError(
+                f"Invalid TOML syntax in parent snapshot {parent_toml}: {exc}"
+            ) from exc
+        inherited_base_dir = parent_toml.parent
 
     # [campaign]
     camp_raw = raw.get("campaign", {})
@@ -355,7 +380,7 @@ def load_config(toml_path: str | Path) -> SimulationConfig:
         name=camp_raw.get("name"),
         output_root=_resolve_path(camp_raw["output_root"], base_dir),
         mode=camp_raw.get("mode", "pipe"),
-        cleanup_work=bool(camp_raw.get("cleanup_work", True)),
+        cleanup_work=_require_bool(camp_raw.get("cleanup_work", True), "campaign.cleanup_work"),
         filename_template=camp_raw.get("filename_template"),
     )
 
@@ -406,14 +431,16 @@ def load_config(toml_path: str | Path) -> SimulationConfig:
     array_cfg = ArrayConfig(
         site=array_raw.get("site", "LaPalma"),
         layout=array_raw.get("layout", "baseline"),
-        include_lst=bool(array_raw.get("include_lst", True)),
-        lst1_only=bool(array_raw.get("lst1_only", False)),
-        include_mst=bool(array_raw.get("include_mst", True)),
-        include_sst=bool(array_raw.get("include_sst", True)),
-        include_magic=bool(array_raw.get("include_magic", False)),
+        include_lst=_require_bool(array_raw.get("include_lst", True), "array.include_lst"),
+        lst1_only=_require_bool(array_raw.get("lst1_only", False), "array.lst1_only"),
+        include_mst=_require_bool(array_raw.get("include_mst", True), "array.include_mst"),
+        include_sst=_require_bool(array_raw.get("include_sst", True), "array.include_sst"),
+        include_magic=_require_bool(array_raw.get("include_magic", False), "array.include_magic"),
         mst_camera=array_raw.get("mst_camera"),
         custom_telescope_ids=array_raw.get("custom_telescope_ids"),
-        stereo_trigger=bool(array_raw.get("stereo_trigger", True)),
+        stereo_trigger=_require_bool(
+            array_raw.get("stereo_trigger", True), "array.stereo_trigger"
+        ),
     )
 
     # [atmosphere]
@@ -434,7 +461,9 @@ def load_config(toml_path: str | Path) -> SimulationConfig:
         custom_atmofile=atmo_raw.get("custom_atmofile"),
         custom_atmosphere_number=atmo_raw.get("custom_atmosphere_number"),
         year=float(atmo_raw.get("year", 2025.0)),
-        align_b_field=bool(atmo_raw.get("align_b_field", False)),
+        align_b_field=_require_bool(
+            atmo_raw.get("align_b_field", False), "atmosphere.align_b_field"
+        ),
     )
 
     # [shower]
@@ -531,14 +560,20 @@ def load_config(toml_path: str | Path) -> SimulationConfig:
                 SimtelVariantConfig(
                     name=str(item.get("name", f"variant{idx + 1}")),
                     moonlight=item.get("moonlight", "dark"),
-                    nsb_autoscale=bool(item.get("nsb_autoscale", True)),
+                    nsb_autoscale=_require_bool(
+                        item.get("nsb_autoscale", True),
+                        f"simtel.variants[{idx}].nsb_autoscale",
+                    ),
                     nsb_scaling=(
                         float(item["nsb_scaling"])
                         if item.get("nsb_scaling") is not None
                         else None
                     ),
                     offset_deg=float(item.get("offset_deg", 0.0)),
-                    ring_offset=bool(item.get("ring_offset", False)),
+                    ring_offset=_require_bool(
+                        item.get("ring_offset", False),
+                        f"simtel.variants[{idx}].ring_offset",
+                    ),
                     defines=[str(d) for d in item.get("defines", [])],
                     config_overrides=dict(item.get("config_overrides", {})),
                     power_law_index=(
@@ -568,7 +603,7 @@ def load_config(toml_path: str | Path) -> SimulationConfig:
         },
     )
     pjm_cfg = PjmConfig(
-        enabled=bool(pjm_raw.get("enabled", True)),
+        enabled=_require_bool(pjm_raw.get("enabled", True), "pjm.enabled"),
         rscgrp=str(pjm_raw.get("rscgrp", "gamma")),
         vnode=int(pjm_raw.get("vnode", 1)),
         vnode_core=int(pjm_raw.get("vnode_core", 1)),
@@ -629,10 +664,37 @@ def validate_config(config: SimulationConfig) -> list[str]:
     if config.campaign.mode not in ("pipe", "pipe_and_keep", "corsika_only", "simtel_only"):
         errors.append(f"Invalid campaign.mode: {config.campaign.mode!r}")
 
-    if config.campaign.name and not _SAFE_NAME_RE.match(config.campaign.name):
-        errors.append(
-            f"campaign.name {config.campaign.name!r} must match {_SAFE_NAME_RE.pattern}"
-        )
+    if config.campaign.name is not None:
+        if config.campaign.name in (".", "..") or not _SAFE_NAME_RE.match(config.campaign.name):
+            errors.append(
+                f"campaign.name {config.campaign.name!r} must be a single safe path segment matching {_SAFE_NAME_RE.pattern}"
+            )
+
+    if config.campaign.filename_template is not None:
+        tmpl = config.campaign.filename_template
+        if Path(tmpl).is_absolute() or "/" in tmpl or "\\" in tmpl or ".." in tmpl:
+            errors.append(
+                f"campaign.filename_template {tmpl!r} must be a relative filename stem without path separators"
+            )
+        else:
+            try:
+                tmpl.format(
+                    primary="gamma",
+                    za="20",
+                    az="0",
+                    run="run000001",
+                    run_number=1,
+                    site="LaPalma",
+                    array="4LST2MAGIC",
+                    variant="dark",
+                )
+            except (KeyError, ValueError, IndexError) as exc:
+                errors.append(f"Invalid campaign.filename_template {tmpl!r}: {exc}")
+
+    try:
+        _ = config.runs.rn_format % 1
+    except (TypeError, ValueError) as exc:
+        errors.append(f"Invalid runs.rn_format {config.runs.rn_format!r}: {exc}")
 
     # Simulation root binaries and cfg/
     sim_root = config.paths.simulation_root
@@ -696,12 +758,18 @@ def validate_config(config: SimulationConfig) -> list[str]:
                 and config.array.stereo_trigger
                 and resolved_array.expected_trigger_file
             ):
-                trig_path = sim_root / "sim_telarray/cfg/CTA" / resolved_array.expected_trigger_file
-                if sim_root.is_dir() and not trig_path.is_file():
+                trig_candidates = [
+                    cfg_dir / resolved_array.expected_trigger_file
+                    for cfg_dir in config.paths.custom_cfg_dirs
+                ]
+                trig_candidates.append(
+                    sim_root / "sim_telarray/cfg/CTA" / resolved_array.expected_trigger_file
+                )
+                if sim_root.is_dir() and not any(p.is_file() for p in trig_candidates):
                     errors.append(
                         f"Official Prod6 layout {resolved_array.official_layout_name!r} requires "
-                        f"{resolved_array.expected_trigger_file}, which is missing under "
-                        f"{sim_root / 'sim_telarray/cfg/CTA'}. "
+                        f"{resolved_array.expected_trigger_file}, which was not found in "
+                        f"custom_cfg_dirs or {sim_root / 'sim_telarray/cfg/CTA'}. "
                         f"Use a supported layout (e.g. baseline/hyper/lst_only) or set array.stereo_trigger = false."
                     )
             if resolved_array.requires_custom_simtel_cfg and config.campaign.mode != "corsika_only":
@@ -754,9 +822,17 @@ def validate_config(config: SimulationConfig) -> list[str]:
             errors.append(f"shower.nscat must be >= 1, got {config.shower.nscat}")
         if config.shower.cscat_m is not None and config.shower.cscat_m <= 0:
             errors.append(f"shower.cscat must be > 0 m, got {config.shower.cscat_m}")
+        if config.shower.viewcone_deg is not None and config.shower.viewcone_deg < 0:
+            errors.append(f"shower.viewcone must be >= 0 deg, got {config.shower.viewcone_deg}")
+        if config.shower.cersiz <= 0:
+            errors.append(f"shower.cersiz must be > 0, got {config.shower.cersiz}")
 
         if config.shower.fix_height is not None and config.shower.fix_depth_g_cm2 is not None:
             errors.append("Specify at most one of shower.fix_height or shower.fix_depth.")
+        if config.shower.fix_depth_g_cm2 is not None and config.shower.fix_depth_g_cm2 < 0:
+            errors.append(
+                f"shower.fix_depth must be >= 0 g/cm^2, got {config.shower.fix_depth_g_cm2}"
+            )
         if config.shower.fix_height is not None:
             try:
                 parse_fix_height_to_cm(config.shower.fix_height)
@@ -779,10 +855,11 @@ def validate_config(config: SimulationConfig) -> list[str]:
             errors.append("runs.list contains duplicate run numbers.")
         if any(r <= 0 for r in run_numbers):
             errors.append("All run numbers must be positive integers.")
-        try:
-            _ = config.runs.rn_format % 1
-        except (TypeError, ValueError) as exc:
-            errors.append(f"Invalid runs.rn_format {config.runs.rn_format!r}: {exc}")
+
+    if config.pjm.vnode < 1:
+        errors.append(f"pjm.vnode must be >= 1, got {config.pjm.vnode}")
+    if config.pjm.vnode_core < 1:
+        errors.append(f"pjm.vnode_core must be >= 1, got {config.pjm.vnode_core}")
 
     # simtel variants
     if config.campaign.mode != "corsika_only":
@@ -790,13 +867,25 @@ def validate_config(config: SimulationConfig) -> list[str]:
             errors.append("At least one [[simtel.variants]] entry is required.")
         seen_names: set[str] = set()
         for var in config.simtel_variants:
-            if not _SAFE_NAME_RE.match(var.name):
-                errors.append(f"Variant name {var.name!r} must match {_SAFE_NAME_RE.pattern}")
+            if var.name in (".", "..") or not _SAFE_NAME_RE.match(var.name):
+                errors.append(
+                    f"Variant name {var.name!r} must be a single safe path segment matching {_SAFE_NAME_RE.pattern}"
+                )
             if var.name in seen_names:
                 errors.append(f"Duplicate simtel variant name: {var.name!r}")
             seen_names.add(var.name)
             if var.moonlight not in ("dark", "halfmoon", "fullmoon"):
                 errors.append(f"Invalid moonlight mode {var.moonlight!r} in variant {var.name!r}")
+            if var.nsb_scaling is not None and var.nsb_scaling <= 0:
+                errors.append(f"Variant {var.name!r}: nsb_scaling must be > 0, got {var.nsb_scaling}")
+            if var.offset_deg < 0:
+                errors.append(f"Variant {var.name!r}: offset_deg must be >= 0, got {var.offset_deg}")
+            elif config.campaign.mode != "simtel_only" and not var.ring_offset:
+                eff_theta = config.shower.zenith_deg + var.offset_deg
+                if not (0.0 <= eff_theta < 90.0):
+                    errors.append(
+                        f"Variant {var.name!r}: zenith_deg + offset_deg ({eff_theta}) must be in [0, 90)"
+                    )
             if var.moonlight != "dark" and var.nsb_scaling is not None:
                 warnings.append(
                     f"Variant {var.name!r}: nsb_scaling is ignored under {var.moonlight} mode in Prod6."

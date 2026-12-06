@@ -24,7 +24,7 @@
 ### 已知上游坑与 `iactsim` 的处理
 
 - **La Palma `Alpha+` (`4_9_2`) 缺失触发文件**：上游 `sim_telarray/cfg/CTA/` 中实际没有 `array_trigger_prod6_lapalma_4_9_2.dat`。`iactsim check` 会在提交前主动检查触发 `.dat` 文件是否存在，避免作业跑到 `sim_telarray` 才崩溃。
-- **任意自定义子阵列**（如仅选 `["LSTN-01", "LSTN-02", "MAGIC-1", "MAGIC-2"]`）：当配置不在官方查表内时，`iactsim` 自动生成一份 `generated/custom_array.cfg`（依然通过 `-I` 复用官方单台望远镜光学/相机 `.cfg`），无需修改 `../simulation`。
+- **任意自定义子阵列**（如仅选 `["LSTN-01", "LSTN-02", "MAGIC-1", "MAGIC-2"]`）：当配置不在官方查表内时，`iactsim` 自动生成一份 `generated/custom_array.cfg`（依然通过 `-I` 复用官方单台望远镜光学/相机 `.cfg`），无需修改 `../simulation`。注意：自定义子阵列使用通用的 `trigger_telescopes = 2` 与 `array_trigger = none`（不会继承官方 `array_trigger_*.dat` 触发矩阵）；若自定义仅选 `LSTN-01` 单台，会自动定义 `LST1_MONO` 以保留 LST-1 单台触发阈值。
 
 ---
 
@@ -48,7 +48,7 @@ CORSIKA 只模拟大气簇射与切伦科夫光子，夜天背景光（NSB）完
 | `halfmoon` (`-DHALFMOON`) | 约 **5 倍**暗夜（固定值）：<br>LST-1: 1.175 GHz<br>LST 2-4: 1.211 GHz<br>MAGIC-1: 0.611 GHz | 关闭 | `asum_threshold = 319.1 mV` |
 | `fullmoon` (`-DFULLMOON`) | 约 25–30 倍暗夜 | 关闭 | **LST 触发被禁用**（仅对 SST/SCT 有意义） |
 
-- **`nsb_scaling`**：仅在 `dark` 模式下通过 `-C NSB_SCALING_FACTOR=<f>` 按倍数缩放 NSB；在 `halfmoon`/`fullmoon` 下会被 Prod6 配置忽略。
+- **`nsb_scaling`**：仅在 `dark` 模式下通过 `-C NSB_SCALING_FACTOR=<f>` 按倍数缩放 NSB；在 `halfmoon`/`fullmoon` 下会被 Prod6 配置忽略。此外需注意，在 `sim_telarray` 内部只有当 `nsb_scaling_factor == 1.0` 时才启用 `nsb_autoscale` 随天顶角缩放；设置非 `1.0` 的 `nsb_scaling` 时会自动以固定倍数覆盖 `nsb_autoscale`。
 - **MAGIC 半月夜注意事项**：`MAGIC1.cfg` / `MAGIC2.cfg` 在 `-DHALFMOON` 下只提高 `nightsky_background`，**不会自动抬高 `discriminator_threshold`**（默认仍为 `4 mV`）。若做 MAGIC 月夜模拟，建议在 `config_overrides` 中按需手动覆盖。
 
 ---

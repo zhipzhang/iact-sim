@@ -196,3 +196,26 @@ include_magic = true
         )
         assert "telescope_phi=0" in cmd
         assert any("gamma_za20_az0_run000001_LaPalma_4LST2MAGIC_dark.simtel.zst" in arg for arg in cmd)
+
+
+def test_custom_lst1_mono_defines_lst1_mono(tmp_path: Path) -> None:
+    toml_path = tmp_path / "lst1_custom.toml"
+    toml_path.write_text(
+        f"""
+[campaign]
+name = "lst1_custom"
+output_root = "{tmp_path / 'out'}"
+
+[paths]
+simulation_root = "{SIMULATION_ROOT}"
+
+[array]
+site = "LaPalma"
+custom_telescope_ids = ["LSTN-01"]
+""",
+        encoding="utf-8",
+    )
+    cfg = load_config(toml_path)
+    arr = cfg.resolve_array()
+    custom_cfg = render_custom_array_cfg(cfg, arr)
+    assert "#define LST1_MONO 1" in custom_cfg

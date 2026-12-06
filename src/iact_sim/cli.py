@@ -184,6 +184,8 @@ def _cmd_status(args: argparse.Namespace) -> int:
 
     records = []
     for path in sorted(status_dir.glob("*.json")):
+        if path.name.startswith("."):
+            continue
         records.append(json.loads(path.read_text(encoding="utf-8")))
 
     ok_count = sum(1 for r in records if r.get("status") == "ok")
@@ -276,7 +278,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         return int(args.func(args))
-    except ConfigValidationError as exc:
+    except (ConfigValidationError, ValueError, RuntimeError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 2
 
