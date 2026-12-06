@@ -1,0 +1,49 @@
+[campaign]
+name = "lapalma_lst_magic_muon_fixhei30km_za60"
+output_root = "/disk/gamma/cta/work/zhipz/mc_data"
+mode = "pipe_and_keep"
+cleanup_work = true
+
+[paths]
+simulation_root = "/disk/gamma/cta/work/zhipz/useful_software/simulation"
+
+[array]
+site = "LaPalma"
+layout = "baseline"
+include_lst = true
+include_mst = false
+include_magic = true
+
+[atmosphere]
+profile = "winter"
+year = 2025
+
+[shower]
+primary = "muon"
+pointing = "North"
+zenith = 60.0
+emin = 0.005
+emax = 0.5
+eslope = -2.0
+viewcone = 3.0
+nshow = 1000
+nscat = 10
+cscat = 500.0
+fix_height = "30km"
+
+[runs]
+start = 1
+count = 5
+
+[[simtel.variants]]
+name = "dark"
+nsb_autoscale = true
+
+[pjm]
+enabled = true
+rscgrp = "gamma"
+vnode = 1
+vnode_core = 1
+elapse = "03:00:00"
+conda_activate = "/disk/gamma/cta/work/zhipz/miniforge3/bin/activate"
+conda_env = "base"

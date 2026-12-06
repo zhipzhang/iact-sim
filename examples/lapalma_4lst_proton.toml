@@ -1,0 +1,48 @@
+[campaign]
+name = "lapalma_4lst_proton_za20_south"
+output_root = "/disk/gamma/cta/work/zhipz/mc_data"
+mode = "pipe"
+cleanup_work = true
+
+[paths]
+simulation_root = "/disk/gamma/cta/work/zhipz/useful_software/simulation"
+
+[array]
+site = "LaPalma"
+layout = "baseline"
+include_lst = true
+include_mst = false
+include_magic = false
+
+[atmosphere]
+profile = "winter"
+year = 2025
+
+[shower]
+primary = "proton"
+pointing = "South"
+zenith = 20.0
+emin = 0.01
+emax = 100.0
+eslope = -2.0
+viewcone = 10.0
+nshow = 5000
+nscat = 20
+cscat = 1400.0
+
+[runs]
+start = 100
+count = 20
+
+[[simtel.variants]]
+name = "dark"
+nsb_autoscale = true
+
+[pjm]
+enabled = true
+rscgrp = "gamma"
+vnode = 1
+vnode_core = 1
+elapse = "06:00:00"
+conda_activate = "/disk/gamma/cta/work/zhipz/miniforge3/bin/activate"
+conda_env = "base"

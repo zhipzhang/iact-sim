@@ -1,0 +1,25 @@
+[campaign]
+name = "lapalma_muon_reprocess_nsb2x"
+output_root = "/disk/gamma/cta/work/zhipz/mc_data"
+mode = "simtel_only"
+
+[simtel_only]
+from_campaign = "/disk/gamma/cta/work/zhipz/mc_data/lapalma_lst_magic_muon_fixhei30km_za60"
+# Or specify explicit files / glob directly:
+# corsika_files = "/path/to/corsika/*.corsika.zst"
+
+[[simtel.variants]]
+name = "nsb2x"
+moonlight = "dark"
+nsb_autoscale = true
+nsb_scaling = 2.0
+config_overrides = { asum_threshold = 290.0 }
+
+[pjm]
+enabled = true
+rscgrp = "gamma"
+vnode = 1
+vnode_core = 1
+elapse = "01:00:00"
+conda_activate = "/disk/gamma/cta/work/zhipz/miniforge3/bin/activate"
+conda_env = "base"

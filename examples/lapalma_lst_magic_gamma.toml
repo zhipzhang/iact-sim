@@ -1,0 +1,58 @@
+[campaign]
+name = "lapalma_lst_magic_gamma_za70_north"
+output_root = "/disk/gamma/cta/work/zhipz/mc_data"
+mode = "pipe"
+cleanup_work = true
+
+[paths]
+simulation_root = "/disk/gamma/cta/work/zhipz/useful_software/simulation"
+
+[array]
+site = "LaPalma"
+layout = "baseline"
+include_lst = true
+include_mst = false
+include_magic = true
+
+[atmosphere]
+profile = "winter"
+year = 2025
+align_b_field = false
+
+[shower]
+primary = "gamma"
+pointing = "North"
+zenith = 70.0
+emin = 0.02
+emax = 20.0
+eslope = -2.0
+viewcone = 0.0
+nshow = 30
+nscat = 15
+cscat = 700.0
+cersiz = 5.0
+
+[runs]
+start = 200
+count = 10
+rn_format = "%06d"
+
+[[simtel.variants]]
+name = "dark"
+moonlight = "dark"
+nsb_autoscale = true
+nsb_scaling = 1.0
+
+# To also produce half-moon data from the same CORSIKA showers, uncomment:
+# [[simtel.variants]]
+# name = "halfmoon"
+# moonlight = "halfmoon"
+
+[pjm]
+enabled = true
+rscgrp = "gamma"
+vnode = 1
+vnode_core = 1
+elapse = "03:00:00"
+conda_activate = "/disk/gamma/cta/work/zhipz/miniforge3/bin/activate"
+conda_env = "base"
