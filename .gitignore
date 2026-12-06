@@ -8,3 +8,4 @@ build/
 .venv/
 tmp_smoke_*/
 .DS_Store
+docs/_build/

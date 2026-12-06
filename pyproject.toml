@@ -13,6 +13,12 @@ dependencies = []
 [project.optional-dependencies]
 pjm = ["simplepjsub"]
 dev = ["pytest>=7.0"]
+docs = ["sphinx>=7.0", "furo", "sphinx-copybutton"]
+
+[project.urls]
+Homepage = "https://github.com/zhipzhang/iact-sim"
+Documentation = "https://zhipzhang.github.io/iact-sim/"
+Repository = "https://github.com/zhipzhang/iact-sim"
 
 [project.scripts]
 iactsim = "iact_sim.cli:main"
